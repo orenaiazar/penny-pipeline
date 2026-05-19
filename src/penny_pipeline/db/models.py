@@ -1,0 +1,166 @@
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum as PyEnum
+
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Exchange(PyEnum):
+    NYSE = "NYSE"
+    NASDAQ = "NASDAQ"
+    NYSE_AMERICAN = "NYSE_AMERICAN"
+    OTC = "OTC"
+
+
+class UniverseStatus(PyEnum):
+    ACTIVE = "ACTIVE"
+    EXCLUDED = "EXCLUDED"
+    WATCHLIST = "WATCHLIST"
+
+
+class ConfidenceTier(PyEnum):
+    A = "A"
+    B = "B"
+    C = "C"
+    D = "D"
+
+
+class FilingType(PyEnum):
+    FORM_10K = "10-K"
+    FORM_10Q = "10-Q"
+    FORM_8K = "8-K"
+    FORM_4 = "4"
+    FORM_13F = "13-F"
+    FORM_S1 = "S-1"
+    FORM_S3 = "S-3"
+
+
+class AlertSeverity(PyEnum):
+    INFO = "INFO"
+    WARNING = "WARNING"
+    CRITICAL = "CRITICAL"
+
+
+class Stock(Base):
+    __tablename__ = "stocks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(String(10), unique=True, nullable=False, index=True)
+    company_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    cik: Mapped[str | None] = mapped_column(String(20), index=True)
+    exchange: Mapped[Exchange] = mapped_column(Enum(Exchange), nullable=False)
+    market_cap: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    last_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    avg_daily_volume: Mapped[int | None] = mapped_column(Integer)
+    bid_ask_spread_pct: Mapped[Decimal | None] = mapped_column(Numeric(6, 4))
+    status: Mapped[UniverseStatus] = mapped_column(
+        Enum(UniverseStatus), nullable=False, default=UniverseStatus.ACTIVE
+    )
+    exclusion_reason: Mapped[str | None] = mapped_column(Text)
+    sec_filing_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_updated: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("ix_stocks_exchange_status", "exchange", "status"),
+        Index("ix_stocks_price_cap", "last_price", "market_cap"),
+    )
+
+
+class Score(Base):
+    __tablename__ = "scores"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
+    scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    fundamental_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    technical_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    catalyst_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    risk_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    composite_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    confidence_tier: Mapped[ConfidenceTier | None] = mapped_column(Enum(ConfidenceTier))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (Index("ix_scores_ticker_scored_at", "ticker", "scored_at"),)
+
+
+class SECFiling(Base):
+    __tablename__ = "sec_filings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
+    cik: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    accession_number: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    filing_type: Mapped[FilingType] = mapped_column(Enum(FilingType), nullable=False)
+    filing_date: Mapped[date] = mapped_column(Date, nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    filing_url: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    parsed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("ix_filings_ticker_type_date", "ticker", "filing_type", "filing_date"),
+    )
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    alert_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    severity: Mapped[AlertSeverity] = mapped_column(Enum(AlertSeverity), nullable=False)
+    ticker: Mapped[str | None] = mapped_column(String(10), index=True)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("ix_alerts_severity_ack", "severity", "acknowledged"),
+    )
+
+
+class Position(Base):
+    __tablename__ = "positions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    avg_entry_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    current_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    unrealized_pnl: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
