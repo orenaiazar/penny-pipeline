@@ -11,6 +11,12 @@ class Settings(BaseSettings):
     polygon_api_key: str = ""
     polygon_base_url: str = "https://api.polygon.io"
 
+    ib_host: str = "127.0.0.1"
+    ib_port: int = 7497
+    ib_client_id: int = 1
+    ib_timeout: float = 10.0
+    ib_readonly: bool = True
+
     scoring_weight_fundamental: float = 0.30
     scoring_weight_technical: float = 0.25
     scoring_weight_catalyst: float = 0.25

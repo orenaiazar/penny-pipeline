@@ -262,6 +262,152 @@ def dashboard(ctx: click.Context, port: int) -> None:
 
 @cli.command()
 @click.pass_context
+def ib_info(ctx: click.Context) -> None:
+    """Show Interactive Brokers connection info and server details."""
+    from penny_pipeline.ib.client import IBClient, IBConnectionError
+
+    settings: Settings = ctx.obj["settings"]
+    client = IBClient(settings)
+    try:
+        info = client.server_info()
+        click.echo(f"IB host:         {settings.ib_host}:{settings.ib_port}")
+        click.echo(f"Server version:  {info['server_version']}")
+        click.echo(f"Connected at:    {info['connection_time']}")
+        click.echo(f"Managed accts:   {info['managed_accounts']}")
+        click.echo("Status: CONNECTED")
+    except IBConnectionError as exc:
+        click.echo(f"Status: FAILED — {exc}", err=True)
+    finally:
+        client.disconnect()
+
+
+@cli.command()
+@click.option("--ticker", "-t", required=True, help="Ticker symbol")
+@click.pass_context
+def ib_quote(ctx: click.Context, ticker: str) -> None:
+    """Fetch realtime IB quote for a ticker."""
+    from penny_pipeline.ib.client import IBClient, IBConnectionError
+
+    settings: Settings = ctx.obj["settings"]
+    client = IBClient(settings)
+    try:
+        quote = client.get_quote(ticker.upper())
+        if quote is None:
+            click.echo(f"No quote data available for {ticker.upper()}")
+            return
+        click.echo(f"Ticker:  {quote.ticker}")
+        click.echo(f"Bid:     {quote.bid:.4f}")
+        click.echo(f"Ask:     {quote.ask:.4f}")
+        click.echo(f"Last:    {quote.last:.4f}")
+        click.echo(f"Volume:  {quote.volume:,}")
+        click.echo(f"Open:    {quote.open:.4f}")
+        click.echo(f"High:    {quote.high:.4f}")
+        click.echo(f"Low:     {quote.low:.4f}")
+        click.echo(f"Close:   {quote.close:.4f}")
+        click.echo(f"Time:    {quote.timestamp.isoformat()}")
+    except IBConnectionError as exc:
+        click.echo(f"IB connection failed: {exc}", err=True)
+    finally:
+        client.disconnect()
+
+
+@cli.command()
+@click.option("--ticker", "-t", required=True, help="Ticker symbol")
+@click.option("--duration", default="30 D", help="Duration string (e.g. '30 D', '1 Y')")
+@click.pass_context
+def ib_bars(ctx: click.Context, ticker: str, duration: str) -> None:
+    """Fetch historical daily bars from IB for a ticker."""
+    from penny_pipeline.ib.client import IBClient, IBConnectionError
+
+    settings: Settings = ctx.obj["settings"]
+    client = IBClient(settings)
+    try:
+        bars = client.get_historical_bars(ticker.upper(), duration=duration)
+        if not bars:
+            click.echo(f"No bars returned for {ticker.upper()}")
+            return
+        click.echo(f"{'Date':<12} {'Open':>8} {'High':>8} {'Low':>8} {'Close':>8} {'Volume':>10}")
+        click.echo("-" * 60)
+        for b in bars:
+            click.echo(
+                f"{b.date!s:<12} {b.open:>8.4f} {b.high:>8.4f} {b.low:>8.4f} {b.close:>8.4f} {b.volume:>10,}"
+            )
+        click.echo(f"\n{len(bars)} bars returned.")
+    except IBConnectionError as exc:
+        click.echo(f"IB connection failed: {exc}", err=True)
+    finally:
+        client.disconnect()
+
+
+@cli.command()
+@click.option("--ticker", "-t", required=True, help="Ticker symbol")
+@click.pass_context
+def ib_options(ctx: click.Context, ticker: str) -> None:
+    """Fetch and display option chain summary for a ticker."""
+    from penny_pipeline.ib.client import IBClient, IBConnectionError
+
+    settings: Settings = ctx.obj["settings"]
+    client = IBClient(settings)
+    try:
+        chain = client.get_option_chain(ticker.upper())
+        if chain is None:
+            click.echo(f"No option chain available for {ticker.upper()}")
+            return
+        click.echo(f"Option chain for {chain.ticker}")
+        click.echo(f"  Expiries ({len(chain.expiries)}): {', '.join(str(e) for e in chain.expiries[:6])}")
+        click.echo(f"  Strikes:  {len(chain.strikes)} levels, {min(chain.strikes):.2f} – {max(chain.strikes):.2f}")
+        click.echo(f"  Contracts fetched: {len(chain.contracts)}")
+        if chain.contracts:
+            click.echo(f"\n{'Expiry':<12} {'Strike':>8} {'C/P':>3} {'Bid':>7} {'Ask':>7} {'Delta':>7} {'IV':>7}")
+            click.echo("-" * 55)
+            for c in chain.contracts[:20]:
+                click.echo(
+                    f"{c.expiry!s:<12} {c.strike:>8.2f} {c.right:>3} "
+                    f"{c.bid:>7.3f} {c.ask:>7.3f} {c.delta:>7.3f} {c.implied_vol:>7.3f}"
+                )
+            if len(chain.contracts) > 20:
+                click.echo(f"  ... and {len(chain.contracts) - 20} more contracts")
+    except IBConnectionError as exc:
+        click.echo(f"IB connection failed: {exc}", err=True)
+    finally:
+        client.disconnect()
+
+
+@cli.command()
+@click.option("--tickers", "-t", required=True, help="Comma-separated tickers to snapshot")
+@click.option("--persist/--no-persist", default=True, help="Save to database")
+@click.pass_context
+def ib_snapshot(ctx: click.Context, tickers: str, persist: bool) -> None:
+    """Snapshot IB quotes for given tickers and optionally persist to DB."""
+    from penny_pipeline.ib.client import IBClient, IBConnectionError
+    from penny_pipeline.ib.ingestion import store_ib_quotes
+
+    settings: Settings = ctx.obj["settings"]
+    ticker_list = [t.strip().upper() for t in tickers.split(",") if t.strip()]
+    client = IBClient(settings)
+    try:
+        quotes = client.get_quotes(ticker_list)
+        if not quotes:
+            click.echo("No quotes returned")
+            return
+        click.echo(f"Got {len(quotes)} quotes")
+        if persist:
+            factory = get_session_factory(settings)
+            session = factory()
+            try:
+                store_ib_quotes(session, quotes)
+                session.commit()
+                click.echo("Persisted to database.")
+            finally:
+                session.close()
+    except IBConnectionError as exc:
+        click.echo(f"IB connection failed: {exc}", err=True)
+    finally:
+        client.disconnect()
+
+
+@cli.command()
+@click.pass_context
 def status(ctx: click.Context) -> None:
     """Show current universe statistics."""
     settings: Settings = ctx.obj["settings"]

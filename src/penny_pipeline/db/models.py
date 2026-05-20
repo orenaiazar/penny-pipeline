@@ -213,6 +213,68 @@ class RedFlag(Base):
     )
 
 
+class IBRealtimeQuote(Base):
+    """Snapshot quotes sourced from Interactive Brokers."""
+
+    __tablename__ = "ib_realtime_quotes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
+    bid: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    ask: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    last: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    volume: Mapped[int | None] = mapped_column(Integer)
+    open: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    high: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    low: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    prior_close: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("ix_ib_quotes_ticker_captured", "ticker", "captured_at"),
+    )
+
+
+class IBOptionSnapshot(Base):
+    """Option contract snapshots sourced from Interactive Brokers."""
+
+    __tablename__ = "ib_option_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
+    expiry: Mapped[date] = mapped_column(Date, nullable=False)
+    strike: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    right: Mapped[str] = mapped_column(String(1), nullable=False)  # C or P
+    exchange: Mapped[str] = mapped_column(String(10), nullable=False)
+    conid: Mapped[int] = mapped_column(Integer, nullable=False)
+    bid: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    ask: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    last: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    volume: Mapped[int | None] = mapped_column(Integer)
+    open_interest: Mapped[int | None] = mapped_column(Integer)
+    implied_vol: Mapped[Decimal | None] = mapped_column(Numeric(8, 4))
+    delta: Mapped[Decimal | None] = mapped_column(Numeric(8, 4))
+    gamma: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))
+    theta: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))
+    vega: Mapped[Decimal | None] = mapped_column(Numeric(8, 4))
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("ix_ib_opts_ticker_expiry_strike", "ticker", "expiry", "strike", "right"),
+        Index("ix_ib_opts_captured_at", "captured_at"),
+    )
+
+
 class ReviewQueueItem(Base):
     __tablename__ = "review_queue"
 
