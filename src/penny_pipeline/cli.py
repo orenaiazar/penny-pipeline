@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import json
 import logging
+from datetime import datetime, timezone
 
 import click
+import numpy as np
 from sqlalchemy import func, select
 
 from penny_pipeline.config import Settings
-from penny_pipeline.db.models import Base, Stock, UniverseStatus
+from penny_pipeline.db.models import Base, Score, Stock, UniverseStatus
 from penny_pipeline.db.session import get_engine, get_session_factory
 from penny_pipeline.edgar.ingestion import ingest_filings_for_tickers
+from penny_pipeline.scoring.catalyst import CatalystData
+from penny_pipeline.scoring.composite import ScoringWeights
+from penny_pipeline.scoring.engine import score_ticker
+from penny_pipeline.scoring.fundamental import FundamentalData
+from penny_pipeline.scoring.persistence import store_score
+from penny_pipeline.scoring.risk import RiskData
 from penny_pipeline.universe.filters import StockCandidate, apply_filters
 
 
@@ -101,6 +110,113 @@ def ingest_edgar(ctx: click.Context, tickers: str) -> None:
     except Exception:
         session.rollback()
         raise
+    finally:
+        session.close()
+
+
+@cli.command()
+@click.option("--ticker", "-t", required=True, help="Ticker to score")
+@click.option("--fundamental-json", type=click.Path(exists=True), help="JSON file with fundamental data")
+@click.option("--catalyst-json", type=click.Path(exists=True), help="JSON file with catalyst data")
+@click.option("--risk-json", type=click.Path(exists=True), help="JSON file with risk data")
+@click.option("--closes", help="Comma-separated closing prices (newest last)")
+@click.option("--volumes", help="Comma-separated volumes (newest last)")
+@click.option("--persist/--no-persist", default=False, help="Save score to database")
+@click.pass_context
+def score(
+    ctx: click.Context,
+    ticker: str,
+    fundamental_json: str | None,
+    catalyst_json: str | None,
+    risk_json: str | None,
+    closes: str | None,
+    volumes: str | None,
+    persist: bool,
+) -> None:
+    """Score a ticker using the 4-pillar model."""
+    settings: Settings = ctx.obj["settings"]
+
+    fund_data = FundamentalData()
+    if fundamental_json:
+        with open(fundamental_json) as f:
+            fund_data = FundamentalData(**json.load(f))
+
+    cat_data = CatalystData()
+    if catalyst_json:
+        with open(catalyst_json) as f:
+            cat_data = CatalystData(**json.load(f))
+
+    risk_data = RiskData()
+    if risk_json:
+        with open(risk_json) as f:
+            risk_data = RiskData(**json.load(f))
+
+    close_arr = np.array([float(x) for x in closes.split(",")]) if closes else np.array([])
+    vol_arr = np.array([int(x) for x in volumes.split(",")]) if volumes else np.array([])
+
+    weights = ScoringWeights(
+        fundamental=settings.scoring_weight_fundamental,
+        technical=settings.scoring_weight_technical,
+        catalyst=settings.scoring_weight_catalyst,
+        risk=settings.scoring_weight_risk,
+    )
+
+    result = score_ticker(
+        ticker=ticker.upper(),
+        fundamental_data=fund_data,
+        closes=close_arr,
+        volumes=vol_arr,
+        catalyst_data=cat_data,
+        risk_data=risk_data,
+        weights=weights,
+    )
+
+    click.echo(f"Ticker:      {result.ticker}")
+    click.echo(f"Scored at:   {result.scored_at.isoformat()}")
+    click.echo(f"Fundamental: {result.fundamental_score:.1f}")
+    click.echo(f"Technical:   {result.technical_score:.1f}")
+    click.echo(f"Catalyst:    {result.catalyst_score:.1f}")
+    click.echo(f"Risk:        {result.risk_score:.1f}")
+    click.echo(f"Composite:   {result.composite_score:.1f}")
+    click.echo(f"Tier:        {result.confidence_tier.value}")
+
+    if persist:
+        factory = get_session_factory(settings)
+        session = factory()
+        try:
+            store_score(session, result)
+            session.commit()
+            click.echo("Score saved to database.")
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+
+@cli.command()
+@click.pass_context
+def scores(ctx: click.Context) -> None:
+    """Show recent scoring results."""
+    settings: Settings = ctx.obj["settings"]
+    factory = get_session_factory(settings)
+    session = factory()
+    try:
+        rows = session.execute(
+            select(Score).order_by(Score.scored_at.desc()).limit(20)
+        ).scalars().all()
+        if not rows:
+            click.echo("No scores recorded yet.")
+            return
+        click.echo(f"{'Ticker':<8} {'Composite':>9} {'Tier':>4} {'Fund':>6} {'Tech':>6} {'Cat':>6} {'Risk':>6} {'Scored At'}")
+        click.echo("-" * 75)
+        for s in rows:
+            click.echo(
+                f"{s.ticker:<8} {s.composite_score:>9.1f} {s.confidence_tier.value if s.confidence_tier else '?':>4} "
+                f"{s.fundamental_score or 0:>6.1f} {s.technical_score or 0:>6.1f} "
+                f"{s.catalyst_score or 0:>6.1f} {s.risk_score or 0:>6.1f} "
+                f"{s.scored_at.isoformat() if s.scored_at else 'N/A'}"
+            )
     finally:
         session.close()
 
