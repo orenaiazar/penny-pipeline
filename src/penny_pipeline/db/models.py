@@ -57,6 +57,28 @@ class AlertSeverity(PyEnum):
     CRITICAL = "CRITICAL"
 
 
+class RedFlagType(PyEnum):
+    PUMP_AND_DUMP = "PUMP_AND_DUMP"
+    PROMOTIONAL_CAMPAIGN = "PROMOTIONAL_CAMPAIGN"
+    SHELL_COMPANY = "SHELL_COMPANY"
+    INSIDER_SELLING_CLUSTER = "INSIDER_SELLING_CLUSTER"
+    WASH_TRADING = "WASH_TRADING"
+
+
+class RedFlagSeverity(PyEnum):
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+
+class ReviewStatus(PyEnum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    ESCALATED = "ESCALATED"
+
+
 class Stock(Base):
     __tablename__ = "stocks"
 
@@ -163,4 +185,51 @@ class Position(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class RedFlag(Base):
+    __tablename__ = "red_flags"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
+    flag_type: Mapped[RedFlagType] = mapped_column(Enum(RedFlagType), nullable=False)
+    severity: Mapped[RedFlagSeverity] = mapped_column(Enum(RedFlagSeverity), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[str | None] = mapped_column(Text)
+    auto_exclude: Mapped[bool] = mapped_column(Boolean, default=False)
+    detected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("ix_red_flags_ticker_type", "ticker", "flag_type"),
+        Index("ix_red_flags_severity", "severity"),
+        Index("ix_red_flags_detected_at", "detected_at"),
+    )
+
+
+class ReviewQueueItem(Base):
+    __tablename__ = "review_queue"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    red_flag_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    ticker: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
+    flag_type: Mapped[RedFlagType] = mapped_column(Enum(RedFlagType), nullable=False)
+    status: Mapped[ReviewStatus] = mapped_column(
+        Enum(ReviewStatus), nullable=False, default=ReviewStatus.PENDING
+    )
+    reviewer_notes: Mapped[str | None] = mapped_column(Text)
+    queued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("ix_review_queue_status", "status"),
+        Index("ix_review_queue_ticker_status", "ticker", "status"),
     )
