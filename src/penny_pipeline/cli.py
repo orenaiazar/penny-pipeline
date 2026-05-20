@@ -222,6 +222,23 @@ def scores(ctx: click.Context) -> None:
 
 
 @cli.command()
+@click.option("--port", default=8501, help="Port for Streamlit server")
+@click.pass_context
+def dashboard(ctx: click.Context, port: int) -> None:
+    """Launch the Streamlit dashboard."""
+    import subprocess
+    import sys
+
+    app_path = str(
+        __import__("importlib").resources.files("penny_pipeline.dashboard").joinpath("app.py")
+    )
+    subprocess.run(
+        [sys.executable, "-m", "streamlit", "run", app_path, "--server.port", str(port)],
+        check=True,
+    )
+
+
+@cli.command()
 @click.pass_context
 def status(ctx: click.Context) -> None:
     """Show current universe statistics."""
