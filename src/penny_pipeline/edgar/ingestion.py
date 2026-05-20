@@ -216,3 +216,34 @@ def ingest_filings_for_tickers(
     finally:
         client.close()
     return total
+
+
+def bulk_ingest_from_edgar(
+    session: Session,
+    settings: Settings | None = None,
+    max_stocks: int | None = None,
+) -> dict[str, int]:
+    """Bulk-fetch filings for all stocks in the database.
+
+    Returns dict with companies_loaded and filings_stored counts.
+    """
+    from sqlalchemy import select
+
+    from penny_pipeline.db.models import Stock
+
+    stocks = session.execute(select(Stock)).scalars().all()
+    if max_stocks is not None:
+        stocks = stocks[:max_stocks]
+
+    tickers = [s.ticker for s in stocks]
+    if not tickers:
+        return {"companies_loaded": 0, "filings_stored": 0}
+
+    filings_stored = ingest_filings_for_tickers(session, tickers, settings)
+
+    for stock in stocks:
+        count_stmt = select(SECFiling).where(SECFiling.ticker == stock.ticker)
+        stock.sec_filing_count = len(session.execute(count_stmt).scalars().all())
+
+    session.flush()
+    return {"companies_loaded": len(tickers), "filings_stored": filings_stored}

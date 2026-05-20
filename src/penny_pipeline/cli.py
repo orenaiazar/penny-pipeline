@@ -222,6 +222,28 @@ def scores(ctx: click.Context) -> None:
 
 
 @cli.command()
+@click.pass_context
+def run_pipeline(ctx: click.Context) -> None:
+    """Run the full daily pipeline once (no schedule)."""
+    from penny_pipeline.orchestration.flows import daily_pipeline
+
+    settings: Settings = ctx.obj["settings"]
+    result = daily_pipeline(settings)
+    click.echo(json.dumps({k: str(v) for k, v in result.items()}, indent=2))
+
+
+@cli.command()
+@click.pass_context
+def serve_pipeline(ctx: click.Context) -> None:
+    """Start the Prefect deployment server with all scheduled flows."""
+    from penny_pipeline.orchestration.deploy import run_server
+
+    settings: Settings = ctx.obj["settings"]
+    click.echo("Starting Prefect serve with scheduled deployments...")
+    run_server(settings)
+
+
+@cli.command()
 @click.option("--port", default=8501, help="Port for Streamlit server")
 @click.pass_context
 def dashboard(ctx: click.Context, port: int) -> None:

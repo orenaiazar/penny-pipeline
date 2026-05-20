@@ -16,4 +16,14 @@ class Settings(BaseSettings):
     scoring_weight_catalyst: float = 0.25
     scoring_weight_risk: float = 0.20
 
+    slack_webhook_url: str = ""
+    discord_webhook_url: str = ""
+
+    pipeline_start_hour_et: int = 6
+    pipeline_end_hour_et: int = 18
+    pipeline_interval_minutes: int = 60
+
+    max_retry_attempts: int = 3
+    retry_delay_seconds: int = 30
+
     model_config = {"env_prefix": "PENNY_"}
