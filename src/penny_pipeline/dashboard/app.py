@@ -27,6 +27,12 @@ from penny_pipeline.dashboard.queries import (
     get_tier_distribution,
     get_universe_summary,
 )
+from penny_pipeline.dashboard.strategy_pages import (
+    page_portfolio_metrics,
+    page_risk_monitoring,
+    page_strategy_performance,
+    page_trade_log,
+)
 from penny_pipeline.db.session import get_session_factory
 
 st.set_page_config(page_title="Penny Pipeline", page_icon="📊", layout="wide")
@@ -403,18 +409,26 @@ def page_risk_metrics() -> None:
                 )
 
 
-PAGES = {
+NAV_SECTIONS = {
+    "— Research —": None,
     "Daily Opportunities": page_opportunity_report,
     "Pre-Market Alerts": page_premarket_alerts,
     "Positions & P&L": page_positions,
     "Risk Metrics": page_risk_metrics,
+    "— Strategy Dashboard —": None,
+    "Strategy Performance": lambda: page_strategy_performance(get_session),
+    "Portfolio Metrics": lambda: page_portfolio_metrics(get_session),
+    "Risk Monitoring": lambda: page_risk_monitoring(get_session),
+    "Trade Log": lambda: page_trade_log(get_session),
 }
+
+SELECTABLE_PAGES = [k for k, v in NAV_SECTIONS.items() if v is not None]
 
 
 def main() -> None:
     st.sidebar.title("Penny Pipeline")
     st.sidebar.markdown("---")
-    page = st.sidebar.radio("Navigation", list(PAGES.keys()))
+    page = st.sidebar.radio("Navigation", SELECTABLE_PAGES)
 
     if st.sidebar.button("Refresh Data"):
         st.rerun()
@@ -422,7 +436,7 @@ def main() -> None:
     st.sidebar.markdown("---")
     st.sidebar.caption("Penny Stock Research Pipeline v0.1")
 
-    PAGES[page]()
+    NAV_SECTIONS[page]()
 
 
 if __name__ == "__main__":

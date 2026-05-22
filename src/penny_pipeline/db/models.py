@@ -295,3 +295,77 @@ class ReviewQueueItem(Base):
         Index("ix_review_queue_status", "status"),
         Index("ix_review_queue_ticker_status", "ticker", "status"),
     )
+
+
+class TradingStrategy(PyEnum):
+    OPTIONS_PREMIUM = "OPTIONS_PREMIUM"
+    TREND_FOLLOWING = "TREND_FOLLOWING"
+    MEAN_REVERSION = "MEAN_REVERSION"
+
+
+class TradeSide(PyEnum):
+    BUY = "BUY"
+    SELL = "SELL"
+
+
+class StrategyTrade(Base):
+    __tablename__ = "strategy_trades"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    strategy: Mapped[TradingStrategy] = mapped_column(
+        Enum(TradingStrategy), nullable=False, index=True
+    )
+    ticker: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
+    side: Mapped[TradeSide] = mapped_column(Enum(TradeSide), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    signal_price: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    fill_price: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    slippage_bps: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
+    signal_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    realized_pnl: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    commission: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("ix_strategy_trades_strategy_executed", "strategy", "executed_at"),
+        Index("ix_strategy_trades_ticker_executed", "ticker", "executed_at"),
+    )
+
+
+class StrategySnapshot(Base):
+    __tablename__ = "strategy_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    strategy: Mapped[TradingStrategy] = mapped_column(
+        Enum(TradingStrategy), nullable=False, index=True
+    )
+    snapshot_date: Mapped[date] = mapped_column(Date, nullable=False)
+    cumulative_pnl: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=0)
+    daily_pnl: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=0)
+    sharpe_ratio: Mapped[Decimal | None] = mapped_column(Numeric(8, 4))
+    max_drawdown_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4))
+    current_drawdown_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4))
+    win_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    trade_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    winning_trades: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    losing_trades: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    avg_win: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    avg_loss: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    target_allocation_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    actual_allocation_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    nav: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_strategy_snapshots_strategy_date",
+            "strategy",
+            "snapshot_date",
+            unique=True,
+        ),
+    )
