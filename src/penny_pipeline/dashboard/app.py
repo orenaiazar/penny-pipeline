@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import os
+
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+
+# Promote Streamlit secrets to env vars so pydantic-settings picks them up.
+try:
+    for _k, _v in st.secrets.items():
+        if _k.startswith("PENNY_") and _k not in os.environ:
+            os.environ[_k] = str(_v)
+except FileNotFoundError:
+    pass
 
 from penny_pipeline.config import Settings
 from penny_pipeline.dashboard.queries import (
