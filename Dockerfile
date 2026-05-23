@@ -3,14 +3,19 @@ FROM python:3.11-slim
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq-dev gcc \
+    libpq-dev gcc curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml uv.lock ./
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY pyproject.toml README.md ./
 COPY src/ src/
+COPY alembic/ alembic/
+COPY alembic.ini ./
 COPY .streamlit/ .streamlit/
 
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir --no-deps -e .
 
 EXPOSE 8501
 
